@@ -301,3 +301,11 @@ class TestParserFallbacks:
                 "<p>License Status: VOLUNTARY SURRENDER OF LICENSE</p></html>")
         rec, _ = parser_mod.parse_html(html, 1)
         assert rec["License Status"] == "Voluntary Surrender Of License"
+
+    def test_clear_status_reads_as_active(self):
+        # The details page says "Clear" for a current license; the feed and
+        # the dashboard say "Active".
+        html = ("<html>LICENSING DETAILS <div>Name: DOE, JANE</div>"
+                "<p>License Status: CLEAR</p></html>")
+        rec, _ = parser_mod.parse_html(html, 1)
+        assert rec["License Status"] == "Active"
