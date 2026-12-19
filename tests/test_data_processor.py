@@ -231,6 +231,43 @@ class TestMasterUpsert:
         assert str(by.loc['11', 'Status_Changed_Date']).strip() not in ('', 'nan')
         assert (out['Last_Updated'] == '2026-01-01 00:00:00').sum() == 99
 
+    def test_feed_blank_issue_date_updates_existing_license(self, tmp_path):
+        # The 2026-12 feed listed four Active SEs with no issue date. They were
+        # dropped before the merge, so reconciliation flipped them to Cancelled
+        # and re-queued them every month. Now the feed row updates the license
+        # and the master's issue date is kept.
+        path = tmp_path / 'master.xlsx'
+        master = _master_frame()
+        master.loc[master['License Number'] == '7', 'License Status'] = 'Cancelled'
+        master.to_excel(path, index=False)
+        feed = _master_frame().drop(columns=['Status_Changed_Date', 'Last_Updated'])
+        seven = feed['License Number'] == '7'
+        feed.loc[seven, 'Original Issue Date'] = pd.NaT
+        feed.loc[seven, 'Expiration Date'] = pd.Timestamp('2028-06-30')
+        out = save_or_append_master_excel(feed, str(path), source='feed')
+        row = out.set_index('License Number').loc['7']
+        assert row['License Status'] == 'Active'
+        assert pd.Timestamp(row['Original Issue Date']) == pd.Timestamp('2000-01-01')
+        assert pd.Timestamp(row['Expiration Date']) == pd.Timestamp('2028-06-30')
+        assert (out['License Status'] == 'Cancelled').sum() == 0
+        assert not (tmp_path / 'licenses' / 'needs_rescan.txt').exists()
+        review = (tmp_path / 'licenses' / 'bad_issue_date_review.txt').read_text().split()
+        assert review == ['7']
+
+    def test_feed_new_license_without_issue_date_is_held_back(self, tmp_path):
+        path = tmp_path / 'master.xlsx'
+        _master_frame().to_excel(path, index=False)
+        feed = _master_frame().drop(columns=['Status_Changed_Date', 'Last_Updated'])
+        extra = feed.iloc[[0]].copy()
+        extra['License Number'] = '101'
+        extra['Original Issue Date'] = pd.NaT
+        feed = pd.concat([feed, extra], ignore_index=True)
+        out = save_or_append_master_excel(feed, str(path), source='feed')
+        assert '101' not in set(out['License Number'])
+        assert len(out) == 100
+        review = (tmp_path / 'licenses' / 'bad_issue_date_review.txt').read_text().split()
+        assert review == ['101']
+
     def test_feed_with_float_keys_still_matches(self, tmp_path):
         path = tmp_path / 'master.xlsx'
         _master_frame().to_excel(path, index=False)
